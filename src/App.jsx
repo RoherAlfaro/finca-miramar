@@ -3,8 +3,9 @@ import { useState, useEffect } from "react";
 import { db, collection, doc, setDoc, getDoc, getDocs, deleteDoc, onSnapshot, query } from "./firebase";
 
 // ─── Version ───
-const APP_VERSION = "1.0.1";
+const APP_VERSION = "1.0.2";
 const CHANGELOG = [
+  { v:"1.0.2", date:"2026-03-16", changes:["Catálogo inteligente: al escribir nombre de cultivo, sugiere ícono y estacionalidad automáticamente para El Salvador","40+ cultivos precargados en catálogo (frutas, vegetales, granos, maderables)","Estacionalidad editable después de la sugerencia automática"] },
   { v:"1.0.1", date:"2026-03-16", changes:["Maestro configurable de cultivos con estacionalidad automática","Maestro configurable de zonas","Maestro configurable de tipos de tarea","Módulo de tareas: diarias, recurrentes, por fecha, asignación, reprogramación","Estacionalidad mejorada: calendario + próximos 3 meses + pronóstico producción","Changelog visible para admin","Tamarindo agregado al catálogo de cultivos"] },
   { v:"1.0.0", date:"2026-03-16", changes:["Lanzamiento inicial","Inventario, recolección, ventas, merma, nutrición, plagas, gastos, precios mercado","Login por PIN, roles admin/trabajador","Base de datos Firebase en tiempo real"] },
 ];
@@ -35,8 +36,59 @@ const MONTHS_FULL = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","A
 const UNITS = ["unidades","docenas","cientos","libras","quintales","racimos","sacos"];
 const EXPENSE_CATS = ["Mano de obra","Insumos agrícolas","Transporte","Herramientas","Riego","Combustible","Mantenimiento","Otro"];
 const SL=["—","Baja","Media","Alta"];const SC2=["#2E4A2E","#FF8F00","#FFB300","#4CAF50"];const SBG=["#1a2b1a","#3E2800","#3E3000","#1B3D1B"];
-const CROP_ICONS = ["🍋","🥭","🍌","🥑","🥥","🫘","🍊","🪵","🍑","🫐","🌰","🍇","🍈","🍉","🍎","🍐","🌳","🌴","🌱","🥜"];
-const CATEGORIES = ["fruta","vegetal","maderable","otro"];
+const CROP_ICONS = ["🍋","🥭","🍌","🥑","🥥","🫘","🍊","🪵","🍑","🫐","🌰","🍇","🍈","🍉","🍎","🍐","🌳","🌴","🌱","🥜","🫑","🌽","🍅","🥒","🫒","🍍","🍓","🥝","🍆","🥬","🧄","🫚"];
+const CATEGORIES = ["fruta","vegetal","maderable","grano","otro"];
+
+// Catálogo de cultivos de El Salvador con estacionalidad para zona costera (Zacatecoluca)
+// 0=no produce, 1=baja, 2=media, 3=alta
+const CROP_CATALOG = [
+  {name:"Limón Pérsico",icon:"🍋",category:"fruta",season:[2,2,3,3,3,2,1,1,1,2,2,2]},
+  {name:"Limón Indio",icon:"🍋",category:"fruta",season:[2,2,3,3,3,2,1,1,1,2,2,2]},
+  {name:"Cacao",icon:"🫘",category:"fruta",season:[1,1,2,3,3,3,2,2,1,1,2,2]},
+  {name:"Mango",icon:"🥭",category:"fruta",season:[0,1,3,3,3,2,1,0,0,0,0,0]},
+  {name:"Plátano",icon:"🍌",category:"fruta",season:[2,2,2,2,3,3,3,3,2,2,2,2]},
+  {name:"Aguacate",icon:"🥑",category:"fruta",season:[0,0,1,2,3,3,3,2,1,0,0,0]},
+  {name:"Coco",icon:"🥥",category:"fruta",season:[2,2,2,2,2,2,2,2,2,2,2,2]},
+  {name:"Funera",icon:"🪵",category:"maderable",season:[0,0,0,0,0,0,0,0,0,0,0,0]},
+  {name:"Caoba",icon:"🪵",category:"maderable",season:[0,0,0,0,0,0,0,0,0,0,0,0]},
+  {name:"Naranja",icon:"🍊",category:"fruta",season:[1,1,0,0,0,0,1,2,3,3,3,2]},
+  {name:"Mandarina",icon:"🍊",category:"fruta",season:[1,1,0,0,0,0,1,2,3,3,2,1]},
+  {name:"Níspero",icon:"🍑",category:"fruta",season:[3,3,3,2,1,0,0,0,0,0,1,2]},
+  {name:"Arrayán",icon:"🫐",category:"fruta",season:[0,0,0,1,2,3,3,2,1,0,0,0]},
+  {name:"Guineo",icon:"🍌",category:"fruta",season:[2,2,2,3,3,3,3,3,2,2,2,2]},
+  {name:"Tamarindo",icon:"🌰",category:"fruta",season:[0,1,2,3,3,2,1,0,0,0,0,0]},
+  {name:"Papaya",icon:"🍈",category:"fruta",season:[2,2,2,3,3,3,3,3,2,2,2,2]},
+  {name:"Piña",icon:"🍍",category:"fruta",season:[1,2,3,3,3,2,2,1,1,1,1,1]},
+  {name:"Guayaba",icon:"🍐",category:"fruta",season:[0,0,0,0,1,2,3,3,3,2,1,0]},
+  {name:"Jocote",icon:"🍑",category:"fruta",season:[0,0,0,0,0,1,2,3,3,2,1,0]},
+  {name:"Marañón",icon:"🍎",category:"fruta",season:[0,1,2,3,3,2,0,0,0,0,0,0]},
+  {name:"Nance",icon:"🍑",category:"fruta",season:[0,0,0,0,1,2,3,3,2,1,0,0]},
+  {name:"Zapote",icon:"🍑",category:"fruta",season:[0,0,0,1,2,3,3,2,1,0,0,0]},
+  {name:"Mamey",icon:"🍑",category:"fruta",season:[0,0,1,2,3,3,2,1,0,0,0,0]},
+  {name:"Anona",icon:"🍈",category:"fruta",season:[0,0,0,0,1,2,3,3,2,1,0,0]},
+  {name:"Guanábana",icon:"🍈",category:"fruta",season:[0,0,0,1,2,3,3,3,2,1,0,0]},
+  {name:"Maracuyá",icon:"🍇",category:"fruta",season:[1,1,2,2,3,3,3,2,2,1,1,1]},
+  {name:"Granadilla",icon:"🍇",category:"fruta",season:[0,0,1,2,3,3,3,2,1,0,0,0]},
+  {name:"Sandía",icon:"🍉",category:"fruta",season:[0,1,2,3,3,2,1,0,0,0,0,0]},
+  {name:"Melón",icon:"🍈",category:"fruta",season:[0,1,2,3,3,2,1,0,0,0,0,0]},
+  {name:"Toronja",icon:"🍊",category:"fruta",season:[1,1,0,0,0,0,0,1,2,3,3,2]},
+  {name:"Lima",icon:"🍋",category:"fruta",season:[2,2,3,3,3,2,1,1,1,2,2,2]},
+  {name:"Carambola",icon:"🍐",category:"fruta",season:[1,1,2,2,3,3,2,1,1,1,1,1]},
+  {name:"Café",icon:"🫘",category:"grano",season:[0,0,0,0,0,0,0,0,1,2,3,3]},
+  {name:"Maíz",icon:"🌽",category:"grano",season:[0,0,0,0,1,2,3,3,3,2,1,0]},
+  {name:"Frijol",icon:"🫘",category:"grano",season:[0,0,0,0,0,0,0,1,2,3,3,1]},
+  {name:"Tomate",icon:"🍅",category:"vegetal",season:[1,1,2,2,3,3,3,2,2,1,1,1]},
+  {name:"Chile",icon:"🫑",category:"vegetal",season:[1,1,2,2,3,3,3,2,2,1,1,1]},
+  {name:"Pepino",icon:"🥒",category:"vegetal",season:[1,2,2,3,3,3,2,2,1,1,1,1]},
+  {name:"Loroco",icon:"🌱",category:"vegetal",season:[0,0,0,0,1,2,3,3,3,2,1,0]},
+  {name:"Yuca",icon:"🥬",category:"vegetal",season:[2,2,2,2,2,2,2,2,2,2,2,2]},
+  {name:"Camote",icon:"🫚",category:"vegetal",season:[0,0,0,0,1,2,3,3,3,2,1,0]},
+  {name:"Cedro",icon:"🪵",category:"maderable",season:[0,0,0,0,0,0,0,0,0,0,0,0]},
+  {name:"Teca",icon:"🪵",category:"maderable",season:[0,0,0,0,0,0,0,0,0,0,0,0]},
+  {name:"Laurel",icon:"🌳",category:"maderable",season:[0,0,0,0,0,0,0,0,0,0,0,0]},
+  {name:"Conacaste",icon:"🌳",category:"maderable",season:[0,0,0,0,0,0,0,0,0,0,0,0]},
+  {name:"Moringa",icon:"🌱",category:"otro",season:[2,2,2,2,3,3,3,3,2,2,2,2]},
+];
 
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const fmt=(n)=>typeof n==="number"?n.toLocaleString("es-SV",{minimumFractionDigits:0,maximumFractionDigits:2}):"0";
@@ -207,26 +259,97 @@ function Home({d,go,user,isAdmin,crops,zones,ico,getSeason,pendingCount}){
 }
 function SC3({i,v,l}){return<div style={S.statCard}><span style={{fontSize:17}}>{i}</span><div style={{fontSize:14,fontWeight:700}}>{v}</div><div style={{fontSize:10,color:C.m}}>{l}</div></div>;}
 
-// ═══════════════════════ CONFIG: CROPS ═══════════════════════
+// ═══════════════════════ CONFIG: CROPS (Smart Auto-Suggest) ═══════════════════════
 function ConfigCrops({config,saveConfig,notify}){
   const [showAdd,setShowAdd]=useState(false);
   const [form,setForm]=useState({name:"",icon:"🌳",category:"fruta",season:[0,0,0,0,0,0,0,0,0,0,0,0]});
   const [editIdx,setEditIdx]=useState(-1);
+  const [suggestions,setSuggestions]=useState([]);
+  const [autoApplied,setAutoApplied]=useState(false);
+
+  const handleNameChange=(val)=>{
+    setForm({...form,name:val});
+    if(editIdx>=0){setSuggestions([]);return;}// No suggest when editing
+    if(val.length>=2){
+      const matches=CROP_CATALOG.filter(c=>c.name.toLowerCase().includes(val.toLowerCase())&&!config.crops.find(x=>x.name===c.name));
+      setSuggestions(matches.slice(0,5));
+    }else{setSuggestions([]);}
+    setAutoApplied(false);
+  };
+
+  const applySuggestion=(crop)=>{
+    setForm({name:crop.name,icon:crop.icon,category:crop.category,season:[...crop.season]});
+    setSuggestions([]);
+    setAutoApplied(true);
+  };
 
   const doSave=()=>{if(!form.name.trim()){notify("⚠️ Nombre requerido");return;}
     let newCrops=[...config.crops];
     if(editIdx>=0){newCrops[editIdx]=form;}else{if(newCrops.find(c=>c.name===form.name)){notify("⚠️ Ya existe");return;}newCrops.push(form);}
-    saveConfig({...config,crops:newCrops});notify("Guardado ✅");setShowAdd(false);setEditIdx(-1);setForm({name:"",icon:"🌳",category:"fruta",season:[0,0,0,0,0,0,0,0,0,0,0,0]});
+    saveConfig({...config,crops:newCrops});notify("Guardado ✅");setShowAdd(false);setEditIdx(-1);setForm({name:"",icon:"🌳",category:"fruta",season:[0,0,0,0,0,0,0,0,0,0,0,0]});setAutoApplied(false);
   };
   const del=(i)=>{const newCrops=config.crops.filter((_,idx)=>idx!==i);saveConfig({...config,crops:newCrops});notify("Eliminado 🗑️");};
   const toggleMonth=(mi)=>{const s=[...form.season];s[mi]=(s[mi]+1)%4;setForm({...form,season:s});};
 
+  // Browse catalog
+  const [showCatalog,setShowCatalog]=useState(false);
+  const [catFilter,setCatFilter]=useState("");
+  const availableCatalog=CROP_CATALOG.filter(c=>!config.crops.find(x=>x.name===c.name));
+  const filteredCatalog=catFilter?availableCatalog.filter(c=>c.category===catFilter):availableCatalog;
+
   return(<div style={S.screen}>
     <h2 style={S.screenTitle}>🌱 Configuración de Cultivos</h2>
-    <p style={{fontSize:12,color:C.m,marginBottom:12}}>Agregá, editá o eliminá cultivos. La estacionalidad se configura tocando cada mes (0→1→2→3→0).</p>
-    <button style={{...S.addBtn,marginBottom:12}} onClick={()=>{setShowAdd(true);setEditIdx(-1);setForm({name:"",icon:"🌳",category:"fruta",season:[0,0,0,0,0,0,0,0,0,0,0,0]});}}>+ Agregar cultivo</button>
-    {showAdd&&<FC title={editIdx>=0?"Editar cultivo":"Nuevo cultivo"} onX={()=>{setShowAdd(false);setEditIdx(-1);}} onS={doSave}>
-      <F l="Nombre"><input style={S.input} value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="Ej: Tamarindo"/></F>
+    <p style={{fontSize:12,color:C.m,marginBottom:12}}>Escribí el nombre de un cultivo y la app sugiere ícono y estacionalidad automáticamente. Podés editarlo después.</p>
+    <div style={{display:"flex",gap:6,marginBottom:12}}>
+      <button style={S.addBtn} onClick={()=>{setShowAdd(true);setEditIdx(-1);setForm({name:"",icon:"🌳",category:"fruta",season:[0,0,0,0,0,0,0,0,0,0,0,0]});setAutoApplied(false);}}>+ Escribir nombre</button>
+      <button style={{...S.addBtn,background:"linear-gradient(135deg,#1565C0,#42A5F5)"}} onClick={()=>setShowCatalog(!showCatalog)}>📚 Catálogo</button>
+    </div>
+
+    {/* Catalog browser */}
+    {showCatalog&&<div style={{...S.card,borderLeft:"3px solid #42A5F5",marginBottom:12}}>
+      <div style={{fontSize:13,fontWeight:700,color:"#42A5F5",marginBottom:8}}>📚 Catálogo de Cultivos de El Salvador</div>
+      <div style={{display:"flex",gap:4,marginBottom:8,flexWrap:"wrap"}}>
+        <button style={{...S.pill,fontSize:11,padding:"4px 10px",background:catFilter===""?"#42A5F5":"#2E4A2E"}} onClick={()=>setCatFilter("")}>Todos ({availableCatalog.length})</button>
+        {CATEGORIES.map(cat=>{const count=availableCatalog.filter(c=>c.category===cat).length;return count>0?<button key={cat} style={{...S.pill,fontSize:11,padding:"4px 10px",background:catFilter===cat?"#42A5F5":"#2E4A2E"}} onClick={()=>setCatFilter(cat)}>{cat} ({count})</button>:null;})}
+      </div>
+      {filteredCatalog.map(c=>(
+        <div key={c.name} style={{...S.listItem,cursor:"pointer"}} onClick={()=>{
+          const newCrops=[...config.crops,c];
+          saveConfig({...config,crops:newCrops});
+          notify(`${c.icon} ${c.name} agregado ✅`);
+        }}>
+          <span style={{fontSize:20}}>{c.icon}</span>
+          <div style={{flex:1}}>
+            <div style={{fontWeight:600}}>{c.name}</div>
+            <div style={{display:"flex",gap:1,marginTop:2}}>{c.season.map((v,mi)=><div key={mi} style={{width:8,height:8,borderRadius:2,background:SC2[v]}}/>)}</div>
+          </div>
+          <span style={{...S.badge,background:c.category==="fruta"?"#2E4A2E":"#2E3A4A"}}>{c.category}</span>
+          <span style={{color:"#42A5F5",fontSize:13}}>+ Agregar</span>
+        </div>
+      ))}
+      {filteredCatalog.length===0&&<p style={{fontSize:12,color:C.m,textAlign:"center"}}>Todos los cultivos de esta categoría ya están agregados.</p>}
+    </div>}
+
+    {/* Manual/Smart add form */}
+    {showAdd&&<FC title={editIdx>=0?"Editar cultivo":"Nuevo cultivo"} onX={()=>{setShowAdd(false);setEditIdx(-1);setSuggestions([]);}} onS={doSave}>
+      <F l="Nombre (escribí para buscar en catálogo)"><input style={S.input} value={form.name} onChange={e=>handleNameChange(e.target.value)} placeholder="Ej: Papaya, Jocote, Café..."/></F>
+      
+      {/* Auto-suggestions dropdown */}
+      {suggestions.length>0&&<div style={{background:"#1a2b1a",border:`1px solid ${C.border}`,borderRadius:8,marginBottom:8,overflow:"hidden"}}>
+        <div style={{fontSize:10,color:C.m,padding:"6px 10px",borderBottom:`1px solid ${C.border}`}}>💡 Sugerencias del catálogo:</div>
+        {suggestions.map(s=>(
+          <div key={s.name} style={{display:"flex",alignItems:"center",gap:8,padding:"8px 10px",cursor:"pointer",borderBottom:`1px solid ${C.border}`}} onClick={()=>applySuggestion(s)}>
+            <span style={{fontSize:18}}>{s.icon}</span>
+            <div style={{flex:1}}><div style={{fontWeight:600,fontSize:13}}>{s.name}</div><div style={{fontSize:10,color:C.m}}>{s.category}</div></div>
+            <span style={{fontSize:11,color:"#4CAF50"}}>Aplicar →</span>
+          </div>
+        ))}
+      </div>}
+
+      {autoApplied&&<div style={{background:"#1B3D1B",border:"1px solid #2E7D32",borderRadius:8,padding:"8px 10px",marginBottom:8,fontSize:12,color:"#81C784"}}>
+        ✅ Datos sugeridos del catálogo. Podés editarlos abajo si querés.
+      </div>}
+
       <F l="Ícono"><div style={{display:"flex",flexWrap:"wrap",gap:4}}>{CROP_ICONS.map(ic=><button key={ic} style={{fontSize:22,background:form.icon===ic?"#4CAF50":"#2E4A2E",border:"none",borderRadius:6,padding:"4px 8px",cursor:"pointer"}} onClick={()=>setForm({...form,icon:ic})}>{ic}</button>)}</div></F>
       <F l="Categoría"><select style={S.input} value={form.category} onChange={e=>setForm({...form,category:e.target.value})}>{CATEGORIES.map(c=><option key={c}>{c}</option>)}</select></F>
       <F l="Estacionalidad (tocá cada mes: 0=no, 1=baja, 2=media, 3=alta)">
@@ -242,7 +365,7 @@ function ConfigCrops({config,saveConfig,notify}){
         <div style={{display:"flex",alignItems:"center",gap:6}}><span style={{fontSize:20}}>{c.icon}</span><span style={{fontWeight:600}}>{c.name}</span><span style={{...S.badge,background:c.category==="fruta"?"#2E4A2E":c.category==="maderable"?"#4A3A2E":"#2E3A4A"}}>{c.category}</span></div>
         <div style={{display:"flex",gap:1,marginTop:4}}>{(c.season||[]).map((v,mi)=><div key={mi} style={{width:8,height:8,borderRadius:2,background:SC2[v]}}/>)}</div>
       </div>
-      <button style={S.iconBtn} onClick={()=>{setForm(c);setEditIdx(i);setShowAdd(true);}}>✏️</button>
+      <button style={S.iconBtn} onClick={()=>{setForm(c);setEditIdx(i);setShowAdd(true);setAutoApplied(false);}}>✏️</button>
       <button style={S.iconBtn} onClick={()=>del(i)}>🗑️</button>
     </div>)}
   </div>);
