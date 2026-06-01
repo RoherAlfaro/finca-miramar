@@ -3,8 +3,12 @@ import { useState, useEffect, useCallback } from "react";
 import { db, collection, doc, setDoc, getDoc, getDocs, deleteDoc, onSnapshot, query } from "./firebase";
 
 // ─── Version ───
-const APP_VERSION = "1.1.0";
+const APP_VERSION = "1.1.1";
 const CHANGELOG = [
+  { v:"1.1.1", date:"2026-06-01", changes:[
+    "CORRECCIÓN: Totales mensuales (gastos, ventas, resumen) ahora se calculan correctamente en zona horaria local",
+    "Fix de fechas en todos los módulos: recolección, ventas, gastos, dashboard, tareas recurrentes",
+  ]},
   { v:"1.1.0", date:"2026-05-23", changes:[
     "CORRECCIÓN CRÍTICA: Guardado de datos ahora funciona correctamente con manejo de errores visible",
     "Configuración de finca personalizable: nombre, ubicación GPS, extensión, descripción",
@@ -75,7 +79,10 @@ const CATS = ["fruta","vegetal","maderable","grano","otro"];
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const fmt=(n)=>typeof n==="number"?n.toLocaleString("es-SV",{maximumFractionDigits:2}):"0";
 const f$=(n)=>"$"+(typeof n==="number"?n.toLocaleString("es-SV",{minimumFractionDigits:2,maximumFractionDigits:2}):"0.00");
-const td=()=>new Date().toISOString().slice(0,10);
+const td=()=>{const n=new Date();return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,"0")}-${String(n.getDate()).padStart(2,"0")}`;};
+const gm=(ds)=>ds?parseInt(ds.split("-")[1],10)-1:-1; // safe getMonth from "YYYY-MM-DD"
+const gy=(ds)=>ds?parseInt(ds.split("-")[0],10):-1; // safe getYear from "YYYY-MM-DD"
+const curM=()=>new Date().getMonth();const curY=()=>new Date().getFullYear();
 const P={bg:"#0F1A0F",cd:"#1A2B1A",al:"#81C784",tx:"#E8F5E9",mt:"#7DA87D",bd:"#2E4A2E",ib:"#142014"};
 
 // ─── FIREBASE HELPERS (with error handling) ───
@@ -221,7 +228,7 @@ function Login({onLogin,notify}){
 // ═══════════════════════ HOME ═══════════════════════
 function Home({d,go,user,isA,crops,zones,ic,farm,pending}){
   const tc=d.trees.reduce((s,t)=>s+(t.count||1),0);const ec=d.emptySpots.filter(e=>!e.filled).reduce((s,e)=>s+(e.count||1),0);
-  const cm=new Date().getMonth();const mr=d.sales.filter(s=>new Date(s.date).getMonth()===cm).reduce((s,x)=>s+(x.total||0),0);const me=d.expenses.filter(e=>new Date(e.date).getMonth()===cm).reduce((s,x)=>s+(x.amount||0),0);
+  const cm=curM();const mr=d.sales.filter(s=>gm(s.date)===cm).reduce((s,x)=>s+(x.total||0),0);const me=d.expenses.filter(e=>gm(e.date)===cm).reduce((s,x)=>s+(x.amount||0),0);
   const prod=crops.filter(c=>c.season&&c.season[cm]>=2);
   const wMods=[
     {id:"tasks",i:"📋",l:"Mis Tareas",d:pending>0?`${pending} pendientes`:"Al día ✅",c:"#FF8F00"},
@@ -234,7 +241,7 @@ function Home({d,go,user,isA,crops,zones,ic,farm,pending}){
   ];
   const aMods=[
     {id:"tasks",i:"📋",l:"Tareas",d:pending>0?`${pending} pendientes`:"Al día",c:"#FF8F00"},
-    {id:"collections",i:"🧺",l:"Recolección",d:`${d.collections.filter(c=>new Date(c.date).getMonth()===cm).length} este mes`,c:"#29B6F6"},
+    {id:"collections",i:"🧺",l:"Recolección",d:`${d.collections.filter(c=>gm(c.date)===cm).length} este mes`,c:"#29B6F6"},
     {id:"inventory",i:"🌳",l:"Inventario",d:`${tc} árboles`,c:"#4CAF50"},
     {id:"emptySpots",i:"🕳️",l:"Espacios Vacíos",d:`${ec}`,c:"#FF8F00"},
     {id:"seasonality",i:"📅",l:"Estacionalidad",d:`${prod.length} en temporada`,c:"#7E57C2"},
@@ -390,7 +397,7 @@ function Sales({d,add,rem,isA,cNames,ic}){
   const [show,setShow]=useState(false);const [saving,setSaving]=useState(false);
   const [f,setF]=useState({date:td(),type:cNames[0]||"",qty:"",unit:UNITS[0],pricePerUnit:"",buyer:"",notes:""});
   const doAdd=async()=>{const q=parseFloat(f.qty),p=parseFloat(f.pricePerUnit);if(!q||q<=0)return;setSaving(true);const ok=await add("sales",{...f,qty:q,pricePerUnit:p||0,total:q*(p||0)});if(ok)setShow(false);setSaving(false);};
-  const mr=d.sales.filter(s=>new Date(s.date).getMonth()===new Date().getMonth()).reduce((s,x)=>s+(x.total||0),0);
+  const mr=d.sales.filter(s=>gm(s.date)===curM()).reduce((s,x)=>s+(x.total||0),0);
   return(<div style={S.screen}><h2 style={S.screenTitle}>💰 Ventas</h2><div style={{...S.card,borderLeft:"3px solid #FFB300"}}><div style={{fontSize:12,color:"#FFB300",fontWeight:600}}>Mes</div><div style={{fontSize:24,fontWeight:700}}>{f$(mr)}</div></div>
     <button style={{...S.addBtn,margin:"12px 0"}} onClick={()=>setShow(true)}>+ Venta</button>
     {show&&<FormC title="Venta" onX={()=>setShow(false)} onS={doAdd} saving={saving}><Fl l="Fecha"><input style={S.input} type="date" value={f.date} onChange={e=>setF({...f,date:e.target.value})}/></Fl><Fl l="Producto"><select style={S.input} value={f.type} onChange={e=>setF({...f,type:e.target.value})}>{cNames.map(t=><option key={t}>{t}</option>)}</select></Fl><div style={{display:"flex",gap:8}}><Fl l="Cantidad"><input style={S.input} type="number" value={f.qty} onChange={e=>setF({...f,qty:e.target.value})}/></Fl><Fl l="Unidad"><select style={S.input} value={f.unit} onChange={e=>setF({...f,unit:e.target.value})}>{UNITS.map(u=><option key={u}>{u}</option>)}</select></Fl></div><Fl l="Precio/unidad ($)"><input style={S.input} type="number" step="0.01" value={f.pricePerUnit} onChange={e=>setF({...f,pricePerUnit:e.target.value})}/></Fl>{f.qty>0&&f.pricePerUnit>0&&<div style={{fontSize:14,color:"#FFB300",fontWeight:600}}>Total: {f$(parseFloat(f.qty)*parseFloat(f.pricePerUnit))}</div>}<Fl l="Comprador"><input style={S.input} value={f.buyer} onChange={e=>setF({...f,buyer:e.target.value})}/></Fl></FormC>}
@@ -418,7 +425,7 @@ function Expenses({d,add,rem,isA,zones}){
   const [show,setShow]=useState(false);const [saving,setSaving]=useState(false);
   const [f,setF]=useState({date:td(),category:ECATS[0],description:"",amount:"",zone:""});
   const doAdd=async()=>{const a=parseFloat(f.amount);if(!a||a<=0)return;setSaving(true);const ok=await add("expenses",{...f,amount:a});if(ok){setShow(false);setF({...f,description:"",amount:""});}setSaving(false);};
-  const cm=new Date().getMonth();const mt=d.expenses.filter(e=>new Date(e.date).getMonth()===cm).reduce((s,x)=>s+(x.amount||0),0);const mr=d.sales.filter(s=>new Date(s.date).getMonth()===cm).reduce((s,x)=>s+(x.total||0),0);
+  const cm=curM();const mt=d.expenses.filter(e=>gm(e.date)===cm).reduce((s,x)=>s+(x.amount||0),0);const mr=d.sales.filter(s=>gm(s.date)===cm).reduce((s,x)=>s+(x.total||0),0);
   return(<div style={S.screen}><h2 style={S.screenTitle}>📊 Gastos</h2><div style={{display:"flex",gap:8,marginBottom:12}}><div style={{...S.card,flex:1,borderLeft:"3px solid #78909C"}}><div style={{fontSize:11,color:P.mt}}>Gastos</div><div style={{fontSize:20,fontWeight:700,color:"#E53935"}}>{f$(mt)}</div></div><div style={{...S.card,flex:1,borderLeft:`3px solid ${mr-mt>=0?"#4CAF50":"#E53935"}`}}><div style={{fontSize:11,color:P.mt}}>Utilidad</div><div style={{fontSize:20,fontWeight:700,color:mr-mt>=0?"#4CAF50":"#E53935"}}>{f$(mr-mt)}</div></div></div>
     {isA&&<><button style={{...S.addBtn,marginBottom:12}} onClick={()=>setShow(true)}>+ Gasto</button>{show&&<FormC title="Gasto" onX={()=>setShow(false)} onS={doAdd} saving={saving}><Fl l="Fecha"><input style={S.input} type="date" value={f.date} onChange={e=>setF({...f,date:e.target.value})}/></Fl><Fl l="Categoría"><select style={S.input} value={f.category} onChange={e=>setF({...f,category:e.target.value})}>{ECATS.map(c=><option key={c}>{c}</option>)}</select></Fl><Fl l="Zona"><select style={S.input} value={f.zone} onChange={e=>setF({...f,zone:e.target.value})}><option value="">Toda la finca</option>{zones.map(z=><option key={z}>{z}</option>)}</select></Fl><Fl l="Descripción"><input style={S.input} value={f.description} onChange={e=>setF({...f,description:e.target.value})}/></Fl><Fl l="Monto ($)"><input style={S.input} type="number" step="0.01" value={f.amount} onChange={e=>setF({...f,amount:e.target.value})}/></Fl></FormC>}</>}
     {[...d.expenses].sort((a,b)=>(b.date||"").localeCompare(a.date||"")).slice(0,50).map(e=><div key={e.id} style={S.listItem}><div style={{flex:1}}><div style={{fontWeight:600}}>{e.description||e.category}</div><div style={{fontSize:11,color:P.mt}}>📅 {e.date} · {e.category}</div></div><div style={{fontWeight:700,color:"#E53935",minWidth:60,textAlign:"right"}}>{f$(e.amount)}</div>{isA&&<button style={S.iconBtn} onClick={()=>rem("expenses",e.id)}>🗑️</button>}</div>)}</div>);
@@ -444,7 +451,7 @@ function Productivity({d,zones,ic}){const tz={};zones.forEach(z=>{tz[z]={};d.tre
 
 // ═══════════════════════ SEASONALITY ═══════════════════════
 function Season({d,crops,ic}){
-  const [view,setView]=useState("calendar");const cm=new Date().getMonth();
+  const [view,setView]=useState("calendar");const cm=curM();
   const tc={};d.trees.forEach(t=>{tc[t.type]=(tc[t.type]||0)+(t.count||1);});
   const ft=crops.filter(c=>c.season&&c.season.some(v=>v>0));
   return(<div style={S.screen}><h2 style={S.screenTitle}>📅 Estacionalidad</h2>
@@ -472,7 +479,7 @@ function TasksMod({d,add,rem,user,isA,zones,ttypes,cNames,ic}){
   const [users,setUsers]=useState([]);
   const [f,setF]=useState({type:ttypes[0]||"",zone:zones[0]||"",assignedTo:user.name,date:td(),recurrence:"none",crop:"",notes:"",priority:"Normal"});
   useEffect(()=>{const u=onSnapshot(collection(db,"users"),(snap)=>{const i=[];snap.forEach(d=>i.push(d.data()));setUsers(i);});return u;},[]);
-  const doAdd=async()=>{if(!f.type||!f.assignedTo)return;setSaving(true);const ok=await add("tasks",{...f,status:"pending"});if(ok){if(f.recurrence!=="none"){const next=new Date(f.date);if(f.recurrence==="weekly")next.setDate(next.getDate()+7);else if(f.recurrence==="biweekly")next.setDate(next.getDate()+14);else if(f.recurrence==="monthly")next.setMonth(next.getMonth()+1);await add("tasks",{...f,status:"pending",date:next.toISOString().slice(0,10)});}setShow(false);}setSaving(false);};
+  const doAdd=async()=>{if(!f.type||!f.assignedTo)return;setSaving(true);const ok=await add("tasks",{...f,status:"pending"});if(ok){if(f.recurrence!=="none"){const [yy,mm,dd]=f.date.split("-").map(Number);const next=new Date(yy,mm-1,dd);if(f.recurrence==="weekly")next.setDate(next.getDate()+7);else if(f.recurrence==="biweekly")next.setDate(next.getDate()+14);else if(f.recurrence==="monthly")next.setMonth(next.getMonth()+1);const nd=`${next.getFullYear()}-${String(next.getMonth()+1).padStart(2,"0")}-${String(next.getDate()).padStart(2,"0")}`;await add("tasks",{...f,status:"pending",date:nd});}setShow(false);}setSaving(false);};
   const markDone=async(t)=>{await fbSet("tasks",t.id,{...t,status:"done",doneBy:user.name,doneAt:td()});};
   const resch=async(t,nd)=>{await fbSet("tasks",t.id,{...t,date:nd,rescheduledBy:user.name});};
   const all=[...d.tasks].sort((a,b)=>(a.date||"").localeCompare(b.date||""));
@@ -568,7 +575,7 @@ function History({d,ic,zones,farm}){
 }
 
 // ═══════════════════════ DASHBOARD ═══════════════════════
-function Dash({d,crops,ic}){const cm=new Date().getMonth();const cy=new Date().getFullYear();const isM=(dt)=>{const x=new Date(dt);return x.getMonth()===cm&&x.getFullYear()===cy;};
+function Dash({d,crops,ic}){const cm=curM();const cy=curY();const isM=(dt)=>gm(dt)===cm&&gy(dt)===cy;
   const mS=d.sales.filter(s=>isM(s.date));const mE=d.expenses.filter(e=>isM(e.date));
   const rev=mS.reduce((s,x)=>s+(x.total||0),0);const exp=mE.reduce((s,x)=>s+(x.amount||0),0);const nc=d.nutrition.filter(v=>isM(v.date)).reduce((s,x)=>s+(x.cost||0),0);const pc=d.pests.filter(v=>isM(v.date)).reduce((s,x)=>s+(x.cost||0),0);const profit=rev-(exp+nc+pc);
   const colT=d.collections.filter(c=>isM(c.date)).reduce((s,c)=>s+(c.qty||0),0);const soldT=mS.reduce((s,x)=>s+(x.qty||0),0);const sp=colT>0?((colT-soldT)/colT*100):0;
