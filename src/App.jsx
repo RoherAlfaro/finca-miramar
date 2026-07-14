@@ -3,8 +3,15 @@ import { useState, useEffect, useCallback } from "react";
 import { db, collection, doc, setDoc, getDoc, getDocs, deleteDoc, onSnapshot, query } from "./firebase";
 
 // ─── Version ───
-const APP_VERSION = "1.1.1";
+const APP_VERSION = "1.2.0";
 const CHANGELOG = [
+  { v:"1.2.0", date:"2026-06-14", changes:[
+    "Navegación de meses con flechas en Ventas, Gastos y Resumen",
+    "Resumen: nueva vista Año completo con desglose mes a mes",
+    "Ventas al crédito con días de plazo y fecha de vencimiento",
+    "Nuevo módulo Cuentas por Cobrar con alertas de vencimiento al entrar",
+    "Precios Mercado: mi precio + precio súper + costo cliente, tendencias y precio sugerido para maximizar margen",
+  ]},
   { v:"1.1.1", date:"2026-06-01", changes:[
     "CORRECCIÓN: Totales mensuales (gastos, ventas, resumen) ahora se calculan correctamente en zona horaria local",
     "Fix de fechas en todos los módulos: recolección, ventas, gastos, dashboard, tareas recurrentes",
@@ -173,6 +180,7 @@ export default function App(){
     emptySpots:<EmptySpots d={data} add={add} rem={rem} cNames={cNames} zones={zones} ic={ic}/>,
     collections:<Collections d={data} add={add} rem={rem} user={user} cNames={cNames} zones={zones} ic={ic}/>,
     sales:<Sales d={data} add={add} rem={rem} isA={isA} cNames={cNames} ic={ic}/>,
+    receivables:<Receivables d={data} notify={notify} ic={ic}/>,
     shrinkage:<Shrinkage d={data} ic={ic}/>,
     nutrition:<NutrPest d={data} add={add} rem={rem} tp="nutrition" user={user} zones={zones}/>,
     pests:<NutrPest d={data} add={add} rem={rem} tp="pests" user={user} zones={zones}/>,
@@ -230,6 +238,10 @@ function Home({d,go,user,isA,crops,zones,ic,farm,pending}){
   const tc=d.trees.reduce((s,t)=>s+(t.count||1),0);const ec=d.emptySpots.filter(e=>!e.filled).reduce((s,e)=>s+(e.count||1),0);
   const cm=curM();const mr=d.sales.filter(s=>gm(s.date)===cm).reduce((s,x)=>s+(x.total||0),0);const me=d.expenses.filter(e=>gm(e.date)===cm).reduce((s,x)=>s+(x.amount||0),0);
   const prod=crops.filter(c=>c.season&&c.season[cm]>=2);
+  const t=td();
+  const cxc=d.sales.filter(s=>s.isCredit&&!s.paid);
+  const cxcTotal=cxc.reduce((s,x)=>s+(x.total||0),0);
+  const cxcAlert=cxc.filter(s=>s.dueDate&&s.dueDate<=t);
   const wMods=[
     {id:"tasks",i:"📋",l:"Mis Tareas",d:pending>0?`${pending} pendientes`:"Al día ✅",c:"#FF8F00"},
     {id:"collections",i:"🧺",l:"Recolección",d:"Registrar",c:"#29B6F6"},
@@ -246,6 +258,7 @@ function Home({d,go,user,isA,crops,zones,ic,farm,pending}){
     {id:"emptySpots",i:"🕳️",l:"Espacios Vacíos",d:`${ec}`,c:"#FF8F00"},
     {id:"seasonality",i:"📅",l:"Estacionalidad",d:`${prod.length} en temporada`,c:"#7E57C2"},
     {id:"sales",i:"💰",l:"Ventas",d:f$(mr),c:"#FFB300"},
+    {id:"receivables",i:"💳",l:"Cuentas por Cobrar",d:cxc.length>0?`${f$(cxcTotal)} pendiente`:"Al día ✅",c:"#FF8F00"},
     {id:"shrinkage",i:"📉",l:"Merma",d:"Rec vs Ventas",c:"#E53935"},
     {id:"nutrition",i:"🧪",l:"Nutrición",d:"Historial",c:"#AB47BC"},
     {id:"pests",i:"🐛",l:"Plagas",d:"Historial",c:"#FF7043"},
@@ -264,6 +277,7 @@ function Home({d,go,user,isA,crops,zones,ic,farm,pending}){
   return(<div style={S.screen}>
     <div style={S.heroWrap}><div style={{fontSize:48}}>🌿</div><h1 style={S.heroTitle}>{farm.name||"Mi Finca"}</h1><p style={S.heroSub}>{farm.location||"Configurar ubicación"}{farm.manzanas?` · ${farm.manzanas} Mz`:""} · {zones.length} zonas</p></div>
     {isA&&<div style={S.statsRow}><Stat i="🌳" v={fmt(tc)} l="Árboles"/><Stat i="🕳️" v={fmt(ec)} l="Vacíos"/><Stat i="💵" v={f$(mr)} l="Ingresos"/><Stat i="📊" v={f$(me)} l="Gastos"/></div>}
+    {isA&&cxcAlert.length>0&&<div style={{...S.card,borderLeft:"3px solid #E53935",marginBottom:10,cursor:"pointer"}} onClick={()=>go("receivables")}><div style={{display:"flex",alignItems:"center",gap:8}}><span style={{fontSize:24}}>💳</span><div><div style={{fontWeight:700,color:"#E53935"}}>{cxcAlert.length} cobro{cxcAlert.length>1?"s":""} vencido{cxcAlert.length>1?"s":""} o por vencer HOY</div><div style={{fontSize:11,color:P.mt}}>{cxcAlert.map(s=>`${s.buyer||"?"} ${f$(s.total)}`).join(" · ")}</div></div></div></div>}
     {prod.length>0&&<div style={{...S.card,borderLeft:"3px solid #7E57C2",marginBottom:10}}><div style={{fontSize:12,fontWeight:700,color:"#7E57C2",marginBottom:4}}>📅 En temporada — {MOF[cm]}</div><div style={{display:"flex",flexWrap:"wrap",gap:4}}>{prod.map(c=><span key={c.name} style={{background:"#2E4A2E",borderRadius:6,padding:"3px 8px",fontSize:12}}>{c.icon} {c.name}</span>)}</div></div>}
     <div style={S.moduleGrid}>{(isA?aMods:wMods).map(m=><button key={m.id} style={{...S.moduleCard,borderLeft:`3px solid ${m.c}`}} onClick={()=>go(m.id)}><span style={{fontSize:26}}>{m.i}</span><div style={{flex:1,minWidth:0}}><div style={{fontSize:14,fontWeight:700}}>{m.l}</div><div style={{fontSize:11,color:P.mt}}>{m.d}</div></div><span style={{color:"#5a7a5a",fontSize:18}}>›</span></button>)}</div>
   </div>);
@@ -395,13 +409,53 @@ function Collections({d,add,rem,user,cNames,zones,ic}){
 // ═══════════════════════ SALES ═══════════════════════
 function Sales({d,add,rem,isA,cNames,ic}){
   const [show,setShow]=useState(false);const [saving,setSaving]=useState(false);
-  const [f,setF]=useState({date:td(),type:cNames[0]||"",qty:"",unit:UNITS[0],pricePerUnit:"",buyer:"",notes:""});
-  const doAdd=async()=>{const q=parseFloat(f.qty),p=parseFloat(f.pricePerUnit);if(!q||q<=0)return;setSaving(true);const ok=await add("sales",{...f,qty:q,pricePerUnit:p||0,total:q*(p||0)});if(ok)setShow(false);setSaving(false);};
-  const mr=d.sales.filter(s=>gm(s.date)===curM()).reduce((s,x)=>s+(x.total||0),0);
-  return(<div style={S.screen}><h2 style={S.screenTitle}>💰 Ventas</h2><div style={{...S.card,borderLeft:"3px solid #FFB300"}}><div style={{fontSize:12,color:"#FFB300",fontWeight:600}}>Mes</div><div style={{fontSize:24,fontWeight:700}}>{f$(mr)}</div></div>
+  const [selM,setSelM]=useState(curM());const [selY,setSelY]=useState(curY());
+  const [f,setF]=useState({date:td(),type:cNames[0]||"",qty:"",unit:UNITS[0],pricePerUnit:"",buyer:"",notes:"",isCredit:false,creditDays:"30"});
+  const doAdd=async()=>{const q=parseFloat(f.qty),p=parseFloat(f.pricePerUnit);if(!q||q<=0)return;setSaving(true);
+    let extra={isCredit:false};
+    if(f.isCredit){const [yy,mm,dd]=f.date.split("-").map(Number);const due=new Date(yy,mm-1,dd);due.setDate(due.getDate()+(parseInt(f.creditDays)||30));extra={isCredit:true,creditDays:parseInt(f.creditDays)||30,dueDate:`${due.getFullYear()}-${String(due.getMonth()+1).padStart(2,"0")}-${String(due.getDate()).padStart(2,"0")}`,paid:false};}
+    const ok=await add("sales",{...f,qty:q,pricePerUnit:p||0,total:q*(p||0),...extra});
+    if(ok){setShow(false);setF({date:td(),type:cNames[0]||"",qty:"",unit:UNITS[0],pricePerUnit:"",buyer:"",notes:"",isCredit:false,creditDays:"30"});}setSaving(false);};
+  const monthSales=d.sales.filter(s=>gm(s.date)===selM&&gy(s.date)===selY).sort((a,b)=>(b.date||"").localeCompare(a.date||""));
+  const mr=monthSales.reduce((s,x)=>s+(x.total||0),0);
+  const credPend=monthSales.filter(s=>s.isCredit&&!s.paid).reduce((s,x)=>s+(x.total||0),0);
+  return(<div style={S.screen}><h2 style={S.screenTitle}>💰 Ventas</h2>
+    <MonthNav m={selM} y={selY} setM={setSelM} setY={setSelY}/>
+    <div style={{display:"flex",gap:8}}>
+      <div style={{...S.card,flex:1,borderLeft:"3px solid #FFB300"}}><div style={{fontSize:12,color:"#FFB300",fontWeight:600}}>Total {MO[selM]}</div><div style={{fontSize:22,fontWeight:700}}>{f$(mr)}</div></div>
+      {credPend>0&&<div style={{...S.card,flex:1,borderLeft:"3px solid #FF8F00"}}><div style={{fontSize:12,color:"#FF8F00",fontWeight:600}}>💳 Por cobrar</div><div style={{fontSize:22,fontWeight:700,color:"#FF8F00"}}>{f$(credPend)}</div></div>}
+    </div>
     <button style={{...S.addBtn,margin:"12px 0"}} onClick={()=>setShow(true)}>+ Venta</button>
-    {show&&<FormC title="Venta" onX={()=>setShow(false)} onS={doAdd} saving={saving}><Fl l="Fecha"><input style={S.input} type="date" value={f.date} onChange={e=>setF({...f,date:e.target.value})}/></Fl><Fl l="Producto"><select style={S.input} value={f.type} onChange={e=>setF({...f,type:e.target.value})}>{cNames.map(t=><option key={t}>{t}</option>)}</select></Fl><div style={{display:"flex",gap:8}}><Fl l="Cantidad"><input style={S.input} type="number" value={f.qty} onChange={e=>setF({...f,qty:e.target.value})}/></Fl><Fl l="Unidad"><select style={S.input} value={f.unit} onChange={e=>setF({...f,unit:e.target.value})}>{UNITS.map(u=><option key={u}>{u}</option>)}</select></Fl></div><Fl l="Precio/unidad ($)"><input style={S.input} type="number" step="0.01" value={f.pricePerUnit} onChange={e=>setF({...f,pricePerUnit:e.target.value})}/></Fl>{f.qty>0&&f.pricePerUnit>0&&<div style={{fontSize:14,color:"#FFB300",fontWeight:600}}>Total: {f$(parseFloat(f.qty)*parseFloat(f.pricePerUnit))}</div>}<Fl l="Comprador"><input style={S.input} value={f.buyer} onChange={e=>setF({...f,buyer:e.target.value})}/></Fl></FormC>}
-    {[...d.sales].sort((a,b)=>(b.date||"").localeCompare(a.date||"")).slice(0,50).map(s=><div key={s.id} style={S.listItem}><div style={{flex:1}}><div>{ic(s.type)} {fmt(s.qty)} {s.unit} {s.type}</div><div style={{fontSize:11,color:P.mt}}>📅 {s.date} · {f$(s.pricePerUnit)}/{s.unit}{s.buyer?` · ${s.buyer}`:""}</div></div><div style={{fontWeight:700,color:"#FFB300",minWidth:65,textAlign:"right"}}>{f$(s.total)}</div>{isA&&<button style={S.iconBtn} onClick={()=>rem("sales",s.id)}>🗑️</button>}</div>)}</div>);
+    {show&&<FormC title="Venta" onX={()=>setShow(false)} onS={doAdd} saving={saving}><Fl l="Fecha"><input style={S.input} type="date" value={f.date} onChange={e=>setF({...f,date:e.target.value})}/></Fl><Fl l="Producto"><select style={S.input} value={f.type} onChange={e=>setF({...f,type:e.target.value})}>{cNames.map(t=><option key={t}>{t}</option>)}</select></Fl><div style={{display:"flex",gap:8}}><Fl l="Cantidad"><input style={S.input} type="number" value={f.qty} onChange={e=>setF({...f,qty:e.target.value})}/></Fl><Fl l="Unidad"><select style={S.input} value={f.unit} onChange={e=>setF({...f,unit:e.target.value})}>{UNITS.map(u=><option key={u}>{u}</option>)}</select></Fl></div><Fl l="Precio/unidad ($)"><input style={S.input} type="number" step="0.01" value={f.pricePerUnit} onChange={e=>setF({...f,pricePerUnit:e.target.value})}/></Fl>{f.qty>0&&f.pricePerUnit>0&&<div style={{fontSize:14,color:"#FFB300",fontWeight:600}}>Total: {f$(parseFloat(f.qty)*parseFloat(f.pricePerUnit))}</div>}<Fl l="Comprador"><input style={S.input} value={f.buyer} onChange={e=>setF({...f,buyer:e.target.value})}/></Fl>
+      <div style={{display:"flex",alignItems:"center",gap:8,margin:"10px 0 4px",padding:"10px",background:"#142014",borderRadius:8,border:`1px solid ${P.bd}`}} onClick={()=>setF({...f,isCredit:!f.isCredit})}><div style={{width:22,height:22,borderRadius:5,border:`2px solid ${f.isCredit?"#FF8F00":P.bd}`,background:f.isCredit?"#FF8F00":"transparent",display:"flex",alignItems:"center",justifyContent:"center",fontSize:14,cursor:"pointer"}}>{f.isCredit?"✓":""}</div><span style={{fontSize:13,fontWeight:600,cursor:"pointer"}}>💳 Venta al crédito</span></div>
+      {f.isCredit&&<Fl l="Días de crédito"><select style={S.input} value={f.creditDays} onChange={e=>setF({...f,creditDays:e.target.value})}>{["8","15","30","45","60","90"].map(dd=><option key={dd} value={dd}>{dd} días</option>)}</select></Fl>}
+    </FormC>}
+    {monthSales.map(s=><div key={s.id} style={{...S.listItem,...(s.isCredit&&!s.paid?{borderLeft:"3px solid #FF8F00"}:{})}}><div style={{flex:1}}><div>{ic(s.type)} {fmt(s.qty)} {s.unit} {s.type}{s.isCredit&&<span style={{fontSize:10,fontWeight:700,marginLeft:6,color:s.paid?"#4CAF50":"#FF8F00"}}>{s.paid?"✅ Cobrada":"💳 Crédito"}</span>}</div><div style={{fontSize:11,color:P.mt}}>📅 {s.date} · {f$(s.pricePerUnit)}/{s.unit}{s.buyer?` · ${s.buyer}`:""}{s.isCredit&&!s.paid&&s.dueDate?` · Vence ${s.dueDate}`:""}</div></div><div style={{fontWeight:700,color:"#FFB300",minWidth:65,textAlign:"right"}}>{f$(s.total)}</div>{isA&&<button style={S.iconBtn} onClick={()=>rem("sales",s.id)}>🗑️</button>}</div>)}
+    {monthSales.length===0&&<p style={S.empty}>Sin ventas en {MOF[selM]} {selY}.</p>}</div>);
+}
+
+// ═══════════════════════ RECEIVABLES (Cuentas por Cobrar) ═══════════════════════
+function Receivables({d,notify,ic}){
+  const t=td();
+  const pend=d.sales.filter(s=>s.isCredit&&!s.paid).sort((a,b)=>(a.dueDate||"").localeCompare(b.dueDate||""));
+  const hist=d.sales.filter(s=>s.isCredit&&s.paid).sort((a,b)=>(b.paidDate||"").localeCompare(a.paidDate||"")).slice(0,20);
+  const total=pend.reduce((s,x)=>s+(x.total||0),0);
+  const overdue=pend.filter(s=>s.dueDate&&s.dueDate<t);
+  const markPaid=async(s)=>{const ok=await fbSet("sales",s.id,{...s,paid:true,paidDate:td()});if(ok)notify("💵 Cobrado ✅");else notify("❌ Error");};
+  const stat=(s)=>{if(!s.dueDate)return{c:"#78909C",l:"Sin fecha"};if(s.dueDate<t)return{c:"#E53935",l:"⚠️ VENCIDA"};if(s.dueDate===t)return{c:"#FF8F00",l:"⏰ Vence HOY"};return{c:"#4CAF50",l:`Vence ${s.dueDate}`};};
+  return(<div style={S.screen}><h2 style={S.screenTitle}>💳 Cuentas por Cobrar</h2>
+    <div style={{display:"flex",gap:8,marginBottom:12}}>
+      <div style={{...S.card,flex:1,borderLeft:"3px solid #FF8F00"}}><div style={{fontSize:11,color:P.mt}}>Pendiente</div><div style={{fontSize:20,fontWeight:700,color:"#FF8F00"}}>{f$(total)}</div></div>
+      <div style={{...S.card,flex:1,borderLeft:`3px solid ${overdue.length>0?"#E53935":"#4CAF50"}`}}><div style={{fontSize:11,color:P.mt}}>Vencidas</div><div style={{fontSize:20,fontWeight:700,color:overdue.length>0?"#E53935":"#4CAF50"}}>{overdue.length}</div></div>
+    </div>
+    {pend.map(s=>{const st=stat(s);return<div key={s.id} style={{...S.listItem,borderLeft:`3px solid ${st.c}`,flexDirection:"column",gap:6}}>
+      <div style={{display:"flex",justifyContent:"space-between",width:"100%",alignItems:"center"}}><div><span style={{fontWeight:700}}>{s.buyer||"Sin nombre"}</span><span style={{fontSize:12,color:P.mt,marginLeft:6}}>{ic(s.type)} {fmt(s.qty)} {s.unit}</span></div><span style={{fontWeight:700,color:"#FFB300"}}>{f$(s.total)}</span></div>
+      <div style={{display:"flex",justifyContent:"space-between",width:"100%",alignItems:"center"}}><span style={{fontSize:11,color:st.c,fontWeight:700}}>{st.l}</span><span style={{fontSize:11,color:P.mt}}>Venta: {s.date} · {s.creditDays} días</span></div>
+      <button style={{...S.saveBtn,width:"100%",padding:10}} onClick={()=>markPaid(s)}>💵 Marcar como cobrada</button>
+    </div>;})}
+    {pend.length===0&&<p style={S.empty}>No hay cuentas pendientes de cobro 🎉</p>}
+    {hist.length>0&&<><div style={{...S.zoneH,marginTop:16}}>✅ Cobradas recientemente</div>{hist.map(s=><div key={s.id} style={S.listItem}><div style={{flex:1}}><div style={{fontSize:13}}>{s.buyer||"—"} · {ic(s.type)} {s.type}</div><div style={{fontSize:11,color:P.mt}}>Cobrada: {s.paidDate}</div></div><span style={{fontWeight:700,color:"#4CAF50"}}>{f$(s.total)}</span></div>)}</>}
+  </div>);
 }
 
 // ═══════════════════════ SHRINKAGE ═══════════════════════
@@ -425,23 +479,75 @@ function Expenses({d,add,rem,isA,zones}){
   const [show,setShow]=useState(false);const [saving,setSaving]=useState(false);
   const [f,setF]=useState({date:td(),category:ECATS[0],description:"",amount:"",zone:""});
   const doAdd=async()=>{const a=parseFloat(f.amount);if(!a||a<=0)return;setSaving(true);const ok=await add("expenses",{...f,amount:a});if(ok){setShow(false);setF({...f,description:"",amount:""});}setSaving(false);};
-  const cm=curM();const mt=d.expenses.filter(e=>gm(e.date)===cm).reduce((s,x)=>s+(x.amount||0),0);const mr=d.sales.filter(s=>gm(s.date)===cm).reduce((s,x)=>s+(x.total||0),0);
-  return(<div style={S.screen}><h2 style={S.screenTitle}>📊 Gastos</h2><div style={{display:"flex",gap:8,marginBottom:12}}><div style={{...S.card,flex:1,borderLeft:"3px solid #78909C"}}><div style={{fontSize:11,color:P.mt}}>Gastos</div><div style={{fontSize:20,fontWeight:700,color:"#E53935"}}>{f$(mt)}</div></div><div style={{...S.card,flex:1,borderLeft:`3px solid ${mr-mt>=0?"#4CAF50":"#E53935"}`}}><div style={{fontSize:11,color:P.mt}}>Utilidad</div><div style={{fontSize:20,fontWeight:700,color:mr-mt>=0?"#4CAF50":"#E53935"}}>{f$(mr-mt)}</div></div></div>
+  const [selM,setSelM]=useState(curM());const [selY,setSelY]=useState(curY());
+  const monthExp=d.expenses.filter(e=>gm(e.date)===selM&&gy(e.date)===selY).sort((a,b)=>(b.date||"").localeCompare(a.date||""));
+  const mt=monthExp.reduce((s,x)=>s+(x.amount||0),0);const mr=d.sales.filter(s=>gm(s.date)===selM&&gy(s.date)===selY).reduce((s,x)=>s+(x.total||0),0);
+  return(<div style={S.screen}><h2 style={S.screenTitle}>📊 Gastos</h2>
+    <MonthNav m={selM} y={selY} setM={setSelM} setY={setSelY}/>
+    <div style={{display:"flex",gap:8,marginBottom:12}}><div style={{...S.card,flex:1,borderLeft:"3px solid #78909C"}}><div style={{fontSize:11,color:P.mt}}>Gastos {MO[selM]}</div><div style={{fontSize:20,fontWeight:700,color:"#E53935"}}>{f$(mt)}</div></div><div style={{...S.card,flex:1,borderLeft:`3px solid ${mr-mt>=0?"#4CAF50":"#E53935"}`}}><div style={{fontSize:11,color:P.mt}}>Utilidad {MO[selM]}</div><div style={{fontSize:20,fontWeight:700,color:mr-mt>=0?"#4CAF50":"#E53935"}}>{f$(mr-mt)}</div></div></div>
     {isA&&<><button style={{...S.addBtn,marginBottom:12}} onClick={()=>setShow(true)}>+ Gasto</button>{show&&<FormC title="Gasto" onX={()=>setShow(false)} onS={doAdd} saving={saving}><Fl l="Fecha"><input style={S.input} type="date" value={f.date} onChange={e=>setF({...f,date:e.target.value})}/></Fl><Fl l="Categoría"><select style={S.input} value={f.category} onChange={e=>setF({...f,category:e.target.value})}>{ECATS.map(c=><option key={c}>{c}</option>)}</select></Fl><Fl l="Zona"><select style={S.input} value={f.zone} onChange={e=>setF({...f,zone:e.target.value})}><option value="">Toda la finca</option>{zones.map(z=><option key={z}>{z}</option>)}</select></Fl><Fl l="Descripción"><input style={S.input} value={f.description} onChange={e=>setF({...f,description:e.target.value})}/></Fl><Fl l="Monto ($)"><input style={S.input} type="number" step="0.01" value={f.amount} onChange={e=>setF({...f,amount:e.target.value})}/></Fl></FormC>}</>}
-    {[...d.expenses].sort((a,b)=>(b.date||"").localeCompare(a.date||"")).slice(0,50).map(e=><div key={e.id} style={S.listItem}><div style={{flex:1}}><div style={{fontWeight:600}}>{e.description||e.category}</div><div style={{fontSize:11,color:P.mt}}>📅 {e.date} · {e.category}</div></div><div style={{fontWeight:700,color:"#E53935",minWidth:60,textAlign:"right"}}>{f$(e.amount)}</div>{isA&&<button style={S.iconBtn} onClick={()=>rem("expenses",e.id)}>🗑️</button>}</div>)}</div>);
+    {monthExp.map(e=><div key={e.id} style={S.listItem}><div style={{flex:1}}><div style={{fontWeight:600}}>{e.description||e.category}</div><div style={{fontSize:11,color:P.mt}}>📅 {e.date} · {e.category}</div></div><div style={{fontWeight:700,color:"#E53935",minWidth:60,textAlign:"right"}}>{f$(e.amount)}</div>{isA&&<button style={S.iconBtn} onClick={()=>rem("expenses",e.id)}>🗑️</button>}</div>)}
+    {monthExp.length===0&&<p style={S.empty}>Sin gastos en {MOF[selM]} {selY}.</p>}</div>);
 }
 
 // ═══════════════════════ MARKET PRICES ═══════════════════════
 function MktPrices({d,add,rem,isA,cNames,ic}){
-  const [show,setShow]=useState(false);const [saving,setSaving]=useState(false);
-  const [f,setF]=useState({date:td(),type:cNames[0]||"",marketPrice:"",unit:UNITS[0],source:""});
-  const doAdd=async()=>{setSaving(true);const ok=await add("marketPrices",{...f,marketPrice:parseFloat(f.marketPrice)||0});if(ok)setShow(false);setSaving(false);};
-  const avgS={};d.sales.forEach(s=>{if(!avgS[s.type])avgS[s.type]={t:0,q:0};avgS[s.type].t+=s.total||0;avgS[s.type].q+=s.qty;});const latest={};[...d.marketPrices].sort((a,b)=>(a.date||"").localeCompare(b.date||"")).forEach(p=>{latest[p.type]=p;});
-  const comps=Object.keys(latest).map(type=>{const mp=latest[type];const avg=avgS[type];const yp=avg&&avg.q>0?avg.t/avg.q:0;const pct=mp.marketPrice>0?((yp-mp.marketPrice)/mp.marketPrice*100):0;return{type,mp:mp.marketPrice,unit:mp.unit,yp,pct};});
+  const [show,setShow]=useState(false);const [saving,setSaving]=useState(false);const [tab,setTab]=useState("analysis");
+  const [f,setF]=useState({date:td(),type:cNames[0]||"",myPrice:"",superPrice:"",clientCost:"",unit:UNITS[0],source:""});
+  const doAdd=async()=>{const sp=parseFloat(f.superPrice);if(!sp||sp<=0)return;setSaving(true);const ok=await add("marketPrices",{...f,myPrice:parseFloat(f.myPrice)||0,superPrice:sp,clientCost:parseFloat(f.clientCost)||0});if(ok){setShow(false);setF({...f,myPrice:"",superPrice:"",clientCost:""});}setSaving(false);};
+  // normalize old entries (marketPrice → superPrice)
+  const norm=d.marketPrices.map(p=>({...p,superPrice:p.superPrice??p.marketPrice??0,myPrice:p.myPrice??0,clientCost:p.clientCost??0}));
+  const sorted=[...norm].sort((a,b)=>(b.date||"").localeCompare(a.date||""));
+  // group by product, chronological
+  const byProd={};[...norm].sort((a,b)=>(a.date||"").localeCompare(b.date||"")).forEach(p=>{if(!byProd[p.type])byProd[p.type]=[];byProd[p.type].push(p);});
+  // avg sale price from actual sales (last 90 days approx: last 20 sales per product)
+  const avgS={};[...d.sales].sort((a,b)=>(b.date||"").localeCompare(a.date||"")).forEach(s=>{if(!avgS[s.type])avgS[s.type]={t:0,q:0,n:0};if(avgS[s.type].n<20){avgS[s.type].t+=s.total||0;avgS[s.type].q+=s.qty||0;avgS[s.type].n++;}});
+  const trend=(arr,field)=>{const vals=arr.filter(p=>p[field]>0);if(vals.length<2)return{s:"→",c:P.mt};const last=vals[vals.length-1][field];const prev=vals[vals.length-2][field];if(last>prev)return{s:"↑",c:"#4CAF50",pct:((last-prev)/prev*100)};if(last<prev)return{s:"↓",c:"#E53935",pct:((last-prev)/prev*100)};return{s:"→",c:P.mt,pct:0};};
+  const analysis=Object.keys(byProd).map(type=>{
+    const hist=byProd[type];const last=hist[hist.length-1];
+    const sup=last.superPrice||0;const cc=[...hist].reverse().find(p=>p.clientCost>0)?.clientCost||0;
+    const myAvg=avgS[type]&&avgS[type].q>0?avgS[type].t/avgS[type].q:(last.myPrice||0);
+    const tSup=trend(hist,"superPrice");const tCC=trend(hist,"clientCost");
+    // suggested price: floor = client cost (what they already pay), ceiling = 90% of supermarket
+    let sugMin=0,sugMax=0,sug=0;
+    if(sup>0){sugMax=sup*0.9;sugMin=cc>0?cc:sup*0.6;if(sugMin>sugMax)sugMin=sugMax*0.85;sug=(sugMin+sugMax)/2;}
+    const room=myAvg>0&&sug>0?((sug-myAvg)/myAvg*100):0;
+    return{type,unit:last.unit,sup,cc,myAvg,tSup,tCC,sugMin,sugMax,sug,room,vsSuper:sup>0&&myAvg>0?((myAvg-sup)/sup*100):0};
+  });
   return(<div style={S.screen}><h2 style={S.screenTitle}>📈 Precios Mercado</h2>
-    {comps.length>0&&<div style={S.card}><div style={{fontSize:13,fontWeight:600,color:"#26A69A",marginBottom:8}}>Tu precio vs Mercado</div>{comps.map(c=><div key={c.type} style={S.sRow}><div style={{flex:1}}><div>{ic(c.type)} {c.type}</div><div style={{fontSize:10,color:P.mt}}>Mdo:{f$(c.mp)} Tuyo:{f$(c.yp)}</div></div><span style={{fontWeight:700,color:c.pct>=0?"#4CAF50":"#E53935"}}>{c.pct>=0?"+":""}{c.pct.toFixed(1)}%</span></div>)}</div>}
-    {isA&&<><button style={{...S.addBtn,margin:"12px 0"}} onClick={()=>setShow(true)}>+ Precio</button>{show&&<FormC title="Precio" onX={()=>setShow(false)} onS={doAdd} saving={saving}><Fl l="Fecha"><input style={S.input} type="date" value={f.date} onChange={e=>setF({...f,date:e.target.value})}/></Fl><Fl l="Producto"><select style={S.input} value={f.type} onChange={e=>setF({...f,type:e.target.value})}>{cNames.map(t=><option key={t}>{t}</option>)}</select></Fl><div style={{display:"flex",gap:8}}><Fl l="Precio ($)"><input style={S.input} type="number" step="0.01" value={f.marketPrice} onChange={e=>setF({...f,marketPrice:e.target.value})}/></Fl><Fl l="Unidad"><select style={S.input} value={f.unit} onChange={e=>setF({...f,unit:e.target.value})}>{UNITS.map(u=><option key={u}>{u}</option>)}</select></Fl></div><Fl l="Fuente"><input style={S.input} value={f.source} onChange={e=>setF({...f,source:e.target.value})} placeholder="La Tiendona, MAG..."/></Fl></FormC>}</>}
-    {[...d.marketPrices].sort((a,b)=>(b.date||"").localeCompare(a.date||"")).map(p=><div key={p.id} style={S.listItem}><div style={{flex:1}}><div>{ic(p.type)} {p.type} — {f$(p.marketPrice)}/{p.unit}</div><div style={{fontSize:11,color:P.mt}}>{p.date}{p.source?` · ${p.source}`:""}</div></div>{isA&&<button style={S.iconBtn} onClick={()=>rem("marketPrices",p.id)}>🗑️</button>}</div>)}</div>);
+    <div style={{display:"flex",gap:6,marginBottom:12}}><button style={{...S.pill,background:tab==="analysis"?"#26A69A":"#2E4A2E"}} onClick={()=>setTab("analysis")}>🎯 Análisis</button><button style={{...S.pill,background:tab==="list"?"#26A69A":"#2E4A2E"}} onClick={()=>setTab("list")}>📋 Registros</button></div>
+    {isA&&<><button style={{...S.addBtn,marginBottom:12}} onClick={()=>setShow(true)}>+ Registro semanal</button>
+    {show&&<FormC title="Registro de precios" onX={()=>setShow(false)} onS={doAdd} saving={saving}>
+      <Fl l="Fecha"><input style={S.input} type="date" value={f.date} onChange={e=>setF({...f,date:e.target.value})}/></Fl>
+      <Fl l="Producto"><select style={S.input} value={f.type} onChange={e=>setF({...f,type:e.target.value})}>{cNames.map(t=><option key={t}>{t}</option>)}</select></Fl>
+      <div style={{display:"flex",gap:8}}><Fl l="Mi precio ($)"><input style={S.input} type="number" step="0.01" value={f.myPrice} onChange={e=>setF({...f,myPrice:e.target.value})}/></Fl><Fl l="Unidad"><select style={S.input} value={f.unit} onChange={e=>setF({...f,unit:e.target.value})}>{UNITS.map(u=><option key={u}>{u}</option>)}</select></Fl></div>
+      <Fl l="Precio supermercado ($)"><input style={S.input} type="number" step="0.01" value={f.superPrice} onChange={e=>setF({...f,superPrice:e.target.value})}/></Fl>
+      <Fl l="Costo unitario cliente ($) — opcional"><input style={S.input} type="number" step="0.01" value={f.clientCost} onChange={e=>setF({...f,clientCost:e.target.value})} placeholder="De su orden de compra"/></Fl>
+      {f.myPrice>0&&f.superPrice>0&&<div style={{fontSize:13,color:"#26A69A",fontWeight:600}}>Variación vs súper: {(((parseFloat(f.myPrice)-parseFloat(f.superPrice))/parseFloat(f.superPrice))*100).toFixed(1)}%</div>}
+      <Fl l="Fuente"><input style={S.input} value={f.source} onChange={e=>setF({...f,source:e.target.value})} placeholder="Súper Selectos, PriceSmart..."/></Fl>
+    </FormC>}</>}
+    {tab==="analysis"&&<>
+      {analysis.length===0&&<p style={S.empty}>Registrá precios semanales para ver el análisis.</p>}
+      {analysis.map(a=><div key={a.type} style={{...S.card,borderLeft:"3px solid #26A69A",marginBottom:10}}>
+        <div style={{fontWeight:700,fontSize:15,marginBottom:8}}>{ic(a.type)} {a.type}</div>
+        <div style={S.sRow}><span style={{color:P.mt}}>🏪 Súper {a.tSup.s&&<span style={{color:a.tSup.c,fontWeight:700}}>{a.tSup.s}{a.tSup.pct?` ${Math.abs(a.tSup.pct).toFixed(1)}%`:""}</span>}</span><span style={{fontWeight:700}}>{f$(a.sup)}/{a.unit}</span></div>
+        {a.cc>0&&<div style={S.sRow}><span style={{color:P.mt}}>🤝 Costo cliente {a.tCC.s&&<span style={{color:a.tCC.c,fontWeight:700}}>{a.tCC.s}</span>}</span><span style={{fontWeight:700}}>{f$(a.cc)}/{a.unit}</span></div>}
+        <div style={S.sRow}><span style={{color:P.mt}}>💰 Tu precio prom. (ventas)</span><span style={{fontWeight:700}}>{f$(a.myAvg)}/{a.unit}</span></div>
+        <div style={S.sRow}><span style={{color:P.mt}}>vs Súper</span><span style={{fontWeight:700,color:a.vsSuper<=0?"#4CAF50":"#FF8F00"}}>{a.vsSuper>=0?"+":""}{a.vsSuper.toFixed(1)}%</span></div>
+        {a.sug>0&&<div style={{marginTop:8,padding:10,background:"#142014",borderRadius:8,border:"1px solid #26A69A"}}>
+          <div style={{fontSize:11,color:"#26A69A",fontWeight:700,marginBottom:2}}>🎯 PRECIO SUGERIDO</div>
+          <div style={{fontSize:20,fontWeight:800}}>{f$(a.sug)}<span style={{fontSize:12,fontWeight:400,color:P.mt}}>/{a.unit}</span></div>
+          <div style={{fontSize:11,color:P.mt}}>Rango: {f$(a.sugMin)} – {f$(a.sugMax)}</div>
+          {Math.abs(a.room)>2&&<div style={{fontSize:12,fontWeight:600,marginTop:4,color:a.room>0?"#4CAF50":"#FF8F00"}}>{a.room>0?`⬆️ Podrías subir ~${a.room.toFixed(0)}% tu precio`:`⬇️ Tu precio está ${Math.abs(a.room).toFixed(0)}% sobre el sugerido`}</div>}
+        </div>}
+      </div>)}
+      <div style={{...S.card,borderLeft:"3px solid #78909C"}}><div style={{fontSize:11,color:P.mt}}>💡 El precio sugerido usa el costo promedio de tu cliente como piso (lo que ya paga) y el 90% del precio de súper como techo (para seguir siendo competitivo). El punto medio maximiza margen sin perder competitividad.</div></div>
+    </>}
+    {tab==="list"&&<>
+      {sorted.map(p=><div key={p.id} style={S.listItem}><div style={{flex:1}}><div>{ic(p.type)} {p.type}</div><div style={{fontSize:11,color:P.mt}}>{p.date} · Mío:{f$(p.myPrice)} · Súper:{f$(p.superPrice)}{p.clientCost>0?` · Cliente:${f$(p.clientCost)}`:""}{p.source?` · ${p.source}`:""}</div></div>{p.myPrice>0&&p.superPrice>0&&<span style={{fontWeight:700,fontSize:12,color:p.myPrice<=p.superPrice?"#4CAF50":"#FF8F00"}}>{(((p.myPrice-p.superPrice)/p.superPrice)*100).toFixed(1)}%</span>}{isA&&<button style={S.iconBtn} onClick={()=>rem("marketPrices",p.id)}>🗑️</button>}</div>)}
+      {sorted.length===0&&<p style={S.empty}>Sin registros.</p>}
+    </>}
+  </div>);
 }
 
 // ═══════════════════════ PRODUCTIVITY ═══════════════════════
@@ -575,13 +681,37 @@ function History({d,ic,zones,farm}){
 }
 
 // ═══════════════════════ DASHBOARD ═══════════════════════
-function Dash({d,crops,ic}){const cm=curM();const cy=curY();const isM=(dt)=>gm(dt)===cm&&gy(dt)===cy;
-  const mS=d.sales.filter(s=>isM(s.date));const mE=d.expenses.filter(e=>isM(e.date));
-  const rev=mS.reduce((s,x)=>s+(x.total||0),0);const exp=mE.reduce((s,x)=>s+(x.amount||0),0);const nc=d.nutrition.filter(v=>isM(v.date)).reduce((s,x)=>s+(x.cost||0),0);const pc=d.pests.filter(v=>isM(v.date)).reduce((s,x)=>s+(x.cost||0),0);const profit=rev-(exp+nc+pc);
-  const colT=d.collections.filter(c=>isM(c.date)).reduce((s,c)=>s+(c.qty||0),0);const soldT=mS.reduce((s,x)=>s+(x.qty||0),0);const sp=colT>0?((colT-soldT)/colT*100):0;
-  return(<div style={S.screen}><h2 style={S.screenTitle}>📋 {MOF[cm]} {cy}</h2>
-    <div style={{...S.card,borderLeft:"3px solid #4CAF50",marginBottom:8}}><div style={{fontSize:13,fontWeight:600,color:P.al,marginBottom:8}}>Financiero</div><div style={S.sRow}><span>💰 Ingresos</span><span style={{color:"#4CAF50",fontWeight:700}}>{f$(rev)}</span></div><div style={S.sRow}><span>📊 Gastos</span><span style={{color:"#E53935"}}>{f$(exp)}</span></div><div style={S.sRow}><span>🧪+🐛</span><span style={{color:"#E53935"}}>{f$(nc+pc)}</span></div><div style={{...S.sRow,borderTop:`1px solid ${P.bd}`,paddingTop:6,marginTop:4}}><span style={{fontWeight:700}}>Utilidad</span><span style={{fontWeight:700,fontSize:18,color:profit>=0?"#4CAF50":"#E53935"}}>{f$(profit)}</span></div></div>
-    <div style={{...S.card,borderLeft:`3px solid ${sp>15?"#E53935":"#4CAF50"}`}}><div style={{display:"flex",justifyContent:"space-between"}}><span style={{fontSize:12,color:P.mt}}>Rec:{fmt(colT)} Vend:{fmt(soldT)}</span><span style={{fontWeight:700,color:sp>15?"#E53935":"#4CAF50"}}>{sp.toFixed(1)}% merma</span></div></div>
+function Dash({d,crops,ic}){
+  const [tab,setTab]=useState("month");
+  const [selM,setSelM]=useState(curM());const [selY,setSelY]=useState(curY());
+  const calcM=(m,y)=>{
+    const isM=(dt)=>gm(dt)===m&&gy(dt)===y;
+    const mS=d.sales.filter(s=>isM(s.date));const rev=mS.reduce((s,x)=>s+(x.total||0),0);
+    const exp=d.expenses.filter(e=>isM(e.date)).reduce((s,x)=>s+(x.amount||0),0);
+    const nc=d.nutrition.filter(v=>isM(v.date)).reduce((s,x)=>s+(x.cost||0),0);
+    const pc=d.pests.filter(v=>isM(v.date)).reduce((s,x)=>s+(x.cost||0),0);
+    const colT=d.collections.filter(c=>isM(c.date)).reduce((s,c)=>s+(c.qty||0),0);
+    const soldT=mS.reduce((s,x)=>s+(x.qty||0),0);
+    return{rev,exp,nc,pc,profit:rev-(exp+nc+pc),colT,soldT,sp:colT>0?((colT-soldT)/colT*100):0};
+  };
+  const m=calcM(selM,selY);
+  const yearRows=MO.map((_,mi)=>({mi,...calcM(mi,selY)}));
+  const yT=yearRows.reduce((acc,r)=>({rev:acc.rev+r.rev,exp:acc.exp+r.exp+r.nc+r.pc,profit:acc.profit+r.profit}),{rev:0,exp:0,profit:0});
+  return(<div style={S.screen}><h2 style={S.screenTitle}>📋 Resumen</h2>
+    <div style={{display:"flex",gap:6,marginBottom:12}}><button style={{...S.pill,background:tab==="month"?"#4CAF50":"#2E4A2E"}} onClick={()=>setTab("month")}>📅 Mes</button><button style={{...S.pill,background:tab==="year"?"#4CAF50":"#2E4A2E"}} onClick={()=>setTab("year")}>📆 Año {selY}</button></div>
+    {tab==="month"&&<>
+      <MonthNav m={selM} y={selY} setM={setSelM} setY={setSelY}/>
+      <div style={{...S.card,borderLeft:"3px solid #4CAF50",marginBottom:8}}><div style={{fontSize:13,fontWeight:600,color:P.al,marginBottom:8}}>Financiero — {MOF[selM]} {selY}</div><div style={S.sRow}><span>💰 Ingresos</span><span style={{color:"#4CAF50",fontWeight:700}}>{f$(m.rev)}</span></div><div style={S.sRow}><span>📊 Gastos</span><span style={{color:"#E53935"}}>{f$(m.exp)}</span></div><div style={S.sRow}><span>🧪+🐛 Insumos</span><span style={{color:"#E53935"}}>{f$(m.nc+m.pc)}</span></div><div style={{...S.sRow,borderTop:`1px solid ${P.bd}`,paddingTop:6,marginTop:4}}><span style={{fontWeight:700}}>Utilidad</span><span style={{fontWeight:700,fontSize:18,color:m.profit>=0?"#4CAF50":"#E53935"}}>{f$(m.profit)}</span></div></div>
+      <div style={{...S.card,borderLeft:`3px solid ${m.sp>15?"#E53935":"#4CAF50"}`}}><div style={{display:"flex",justifyContent:"space-between"}}><span style={{fontSize:12,color:P.mt}}>Rec:{fmt(m.colT)} Vend:{fmt(m.soldT)}</span><span style={{fontWeight:700,color:m.sp>15?"#E53935":"#4CAF50"}}>{m.sp.toFixed(1)}% merma</span></div></div>
+    </>}
+    {tab==="year"&&<>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:12,marginBottom:10}}><button style={S.navBtn} onClick={()=>setSelY(selY-1)}>←</button><span style={{fontWeight:700,fontSize:15,minWidth:60,textAlign:"center"}}>{selY}</span><button style={S.navBtn} onClick={()=>setSelY(selY+1)}>→</button></div>
+      <div style={{...S.card,borderLeft:"3px solid #4CAF50",marginBottom:8}}><div style={{fontSize:13,fontWeight:600,color:P.al,marginBottom:8}}>Acumulado {selY}</div><div style={S.sRow}><span>💰 Ingresos</span><span style={{color:"#4CAF50",fontWeight:700}}>{f$(yT.rev)}</span></div><div style={S.sRow}><span>📊 Gastos totales</span><span style={{color:"#E53935"}}>{f$(yT.exp)}</span></div><div style={{...S.sRow,borderTop:`1px solid ${P.bd}`,paddingTop:6,marginTop:4}}><span style={{fontWeight:700}}>Utilidad</span><span style={{fontWeight:700,fontSize:18,color:yT.profit>=0?"#4CAF50":"#E53935"}}>{f$(yT.profit)}</span></div></div>
+      <div style={S.card}><div style={{fontSize:13,fontWeight:600,color:P.al,marginBottom:8}}>Mes a mes</div>
+        {yearRows.map(r=>{const has=r.rev>0||r.exp>0||r.nc>0||r.pc>0;return<div key={r.mi} style={{...S.sRow,opacity:has?1:0.4}}><span style={{minWidth:36,fontWeight:r.mi===curM()&&selY===curY()?700:400,color:r.mi===curM()&&selY===curY()?P.al:P.tx}}>{MO[r.mi]}</span><span style={{fontSize:12,color:"#4CAF50",flex:1,textAlign:"right"}}>{f$(r.rev)}</span><span style={{fontSize:12,color:"#E53935",flex:1,textAlign:"right"}}>{f$(r.exp+r.nc+r.pc)}</span><span style={{fontSize:12,fontWeight:700,flex:1,textAlign:"right",color:r.profit>=0?"#4CAF50":"#E53935"}}>{f$(r.profit)}</span></div>;})}
+        <div style={{...S.sRow,fontSize:10,color:P.mt,marginTop:4}}><span style={{minWidth:36}}></span><span style={{flex:1,textAlign:"right"}}>Ingresos</span><span style={{flex:1,textAlign:"right"}}>Gastos</span><span style={{flex:1,textAlign:"right"}}>Utilidad</span></div>
+      </div>
+    </>}
   </div>);
 }
 
@@ -602,6 +732,16 @@ function Users({notify}){
 function CLog(){return<div style={S.screen}><h2 style={S.screenTitle}>📄 Versiones</h2>{CHANGELOG.map(v=><div key={v.v} style={{...S.card,borderLeft:"3px solid #78909C"}}><div style={{display:"flex",justifyContent:"space-between",marginBottom:6}}><span style={{fontWeight:700}}>v{v.v}</span><span style={{fontSize:11,color:P.mt}}>{v.date}</span></div>{v.changes.map((c,i)=><div key={i} style={{fontSize:12,color:P.mt,padding:"2px 0"}}>• {c}</div>)}</div>)}</div>;}
 
 // ═══════════════════════ SHARED COMPONENTS ═══════════════════════
+function MonthNav({m,y,setM,setY}){
+  const prev=()=>{if(m===0){setM(11);setY(y-1);}else setM(m-1);};
+  const next=()=>{if(m===11){setM(0);setY(y+1);}else setM(m+1);};
+  const isCur=m===curM()&&y===curY();
+  return(<div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:12,marginBottom:10}}>
+    <button style={S.navBtn} onClick={prev}>←</button>
+    <div style={{minWidth:140,textAlign:"center"}}><span style={{fontWeight:700,fontSize:15}}>{MOF[m]} {y}</span>{!isCur&&<div style={{fontSize:10,color:P.al,cursor:"pointer"}} onClick={()=>{setM(curM());setY(curY());}}>↩ Volver a hoy</div>}</div>
+    <button style={S.navBtn} onClick={next}>→</button>
+  </div>);
+}
 function FormC({title,children,onX,onS,saving}){return<div style={S.formCard}><h3 style={{fontSize:16,fontWeight:700,margin:"0 0 10px"}}>{title}</h3>{children}<div style={{display:"flex",gap:8,marginTop:12}}><button style={S.cancelBtn} onClick={onX}>Cancelar</button><button style={S.saveBtn} onClick={onS} disabled={saving}>{saving?"Guardando...":"💾 Guardar"}</button></div></div>;}
 function Fl({l,children}){return<div style={{marginBottom:2}}><label style={S.label}>{l}</label>{children}</div>;}
 
@@ -634,6 +774,7 @@ const S={
   zoneH:{fontSize:14,fontWeight:700,color:P.al,padding:"8px 0 4px",display:"flex",alignItems:"center",gap:6},
   empty:{textAlign:"center",color:P.mt,fontSize:13,padding:"30px 10px"},
   pill:{border:"none",borderRadius:20,padding:"7px 16px",color:"#fff",fontSize:13,fontWeight:600,cursor:"pointer"},
+  navBtn:{background:P.cd,border:`1px solid ${P.bd}`,borderRadius:8,padding:"8px 16px",color:P.al,fontSize:16,fontWeight:700,cursor:"pointer"},
   th:{padding:"6px 4px",fontWeight:600,fontSize:10,color:P.mt,textAlign:"center",borderBottom:`1px solid ${P.bd}`},
   td:{padding:"5px 3px",borderBottom:`1px solid ${P.bd}`,fontSize:12},
 };
